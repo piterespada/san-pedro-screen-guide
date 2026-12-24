@@ -93,7 +93,7 @@ export function MovieModal({ movie, date, onClose }: { movie: Movie; date?: stri
                         <div className="flex flex-wrap gap-2">
                           {s.times.map((t) => {
                             const past = isPast(s.date, t, now); // already started, by Honduras time
-                            const urls = {citymall:"https://www.cinemarkca.com/honduras?cine=honduras_-_citymall_san_pedro_sula&tag=774",galerias:"https://www.cinemarkca.com/honduras?tag=2200",altara:"https://cinepolis.com.hn/cinema/cinepolis-altara/?cinema_selected=1",megamall:"https://www.metrocinemas.hn/cartelera/cartelera"};
+                            const urls = {citymall:"https://www.cinemarkca.com/honduras?cine=honduras_-_citymall_san_pedro_sula&tag=774",galerias:"https://www.cinemarkca.com/honduras?cine=honduras_-_galerias_del_valle&tag=2200",altara:"https://cinepolis.com.hn/cinema/cinepolis-altara/?cinema_selected=1",megamall:"https://www.metrocinemas.hn/cartelera/cartelera"};
                             if (!past) return <a key={t} href={urls[c.id]} target="_blank" rel="noopener noreferrer" title="Abrir cartelera oficial del cine" className="rounded border px-2 py-1 text-sm hover:bg-primary hover:text-primary-foreground">{t} ↗</a>;
                             return (
                               <span key={t} title={past ? "Función ya transcurrida" : undefined} aria-label={past ? `${t}, función ya transcurrida` : undefined}
