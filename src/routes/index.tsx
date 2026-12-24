@@ -2,12 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { readCache, saveBoard, type Board } from "@/lib/cache";
-import { CINEMAS, scheduleDates, dayLabel, filterMovies, matches, presaleCalendar, todayHN, visibleShowtimes, type Filters, type Movie } from "@/lib/movies";
+import { scheduleDates, dayLabel, todayHN, shortDate, type Movie } from "@/lib/movies";
 import { getShowtimes } from "@/lib/showtimes.functions";
 import { MovieModal } from "@/components/MovieModal";
-import { MovieCard } from "@/components/MovieCard";
-import { PresaleCalendar } from "@/components/PresaleCalendar";
-import { Button } from "@/components/ui/button";
 
 const showtimesQuery = queryOptions({ queryKey: ["showtimes"], queryFn: () => getShowtimes(), staleTime: 1000 * 60 * 60, retry: 1 });
 
@@ -25,118 +22,37 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-function Select<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value as T)} className="rounded-md border bg-secondary px-3 py-2 text-sm">
-      {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select>
-  );
-}
 
-type Tab = "cartelera" | "preventas";
-
-function Index() {
-  const { data: fresh, isFetching, isError, refetch } = useQuery(showtimesQuery);
-  const [data, setData] = useState<Board | null>(null);
-  const [fromCache, setFromCache] = useState(false);
-  useEffect(() => { const c = readCache(); if (c) { setData((d) => d ?? c); setFromCache(true); } }, []);
-  useEffect(() => { if (fresh) { setData(saveBoard(fresh)); setFromCache(false); } }, [fresh]);
-  const [q, setQ] = useState("");
-  const [f, setF] = useState<Filters>({ cinema: "all" });
-  const [sel, setSel] = useState<{ movie: Movie; date: string | undefined } | null>(null);
-  const [tab, setTab] = useState<Tab>("cartelera");
-  const [day, setDay] = useState<string | null>(null);
-
-  const today = todayHN();
-  const all = data?.movies ?? [];
-  const dates = scheduleDates(today);
-  const date = day && dates.includes(day) ? day : today;
-  const view = { presale: tab === "preventas", date: tab === "cartelera" ? date : undefined };
-  const movies = filterMovies(all, f, view).filter((m) => m.title.toLowerCase().includes(q.toLowerCase()));
-  const presaleCount = all.filter((m) => m.presale).length;
-  // Pre-sale tab: calendar of days with screenings or openings (only real dates from the cinemas).
-  const presaleDays = tab === "preventas" ? presaleCalendar(movies, today, f) : null;
-  const nothingToShow = presaleDays ? presaleDays.size === 0 : movies.length === 0;
-  const nobodyAnswered = !!data && data.status.length > 0 && data.status.every((s) => !s.ok);
-
-  return (
-    <div className="px-6 py-8">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-4xl font-black tracking-tight text-primary">CARTELERA SPS</h1>
-          <p className="text-sm text-muted-foreground">Cartelera en San Pedro Sula · {data ? "actualizado " : "cargando horarios de los 4 cines…"}{data && new Date(data.fetchedAt).toLocaleTimeString("es-HN", { timeZone: "America/Tegucigalpa" })}</p>
-          <div className="mt-2 flex flex-wrap gap-2 text-xs">
-            {data?.status.map((s) => {
-              const name = CINEMAS.find((c) => c.id === s.cinema)?.name;
-              return (
-                <span key={s.cinema} className={`rounded-full px-2 py-0.5 ${s.ok ? "bg-primary/20 text-primary" : "bg-secondary text-muted-foreground"}`}>
-                  {s.ok ? `${name}: en vivo (${s.count})` : `Servidor de ${name} no disponible temporalmente`}
-                </span>
-              );
-            })}
-          </div>
-          {(isError || (fromCache && !isFetching)) && (
-            <p className="mt-2 text-xs text-muted-foreground">⚠ No se pudo actualizar. Mostrando última cartelera guardada.</p>
-          )}
-          {fromCache && isFetching && <p className="mt-2 text-xs text-muted-foreground">Mostrando última cartelera guardada mientras se actualiza…</p>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar película…" className="rounded-md border bg-secondary px-3 py-2 text-sm" />
-          <button onClick={() => refetch()} disabled={isFetching} className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
-            <span className={isFetching ? "inline-block h-3 w-3 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" : "hidden"} />
-            {isFetching ? "Actualizando…" : "Actualizar cartelera"}
-          </button>
-          <Select value={f.cinema} onChange={(cinema) => setF({ ...f, cinema })} options={[["all", "Todos los cines"], ...CINEMAS.map((c) => [c.id, c.name] as [typeof c.id, string])]} />
-        </div>
-      </header>
-
-      <div className="mb-3 flex gap-2">
-        {([["cartelera", "Cartelera"], ["preventas", `Preventas${presaleCount ? ` (${presaleCount})` : ""}`]] as [Tab, string][]).map(([t, label]) => (
-          <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t} className={`rounded-full px-4 py-1.5 text-sm font-medium ${tab === t ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {tab === "cartelera" && dates.length > 0 && (
-        <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
-          {dates.map((d) => (
-            <Button variant="secondary" key={d} onClick={() => setDay(d)} aria-pressed={d === date} className={`shrink-0 rounded-md border px-3 py-1.5 text-sm capitalize ${d === date ? "border-primary bg-primary/20 text-primary" : "bg-secondary"}`}>
-              {dayLabel(d, today)}
-            </Button>
-          ))}
-        </div>
-      )}
-
-      {!data ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-          {Array.from({ length: 12 }, (_, i) => (
-            <div key={i} className="animate-pulse"><div className="aspect-[2/3] rounded-md bg-secondary" /><div className="mt-2 h-4 w-3/4 rounded bg-secondary" /></div>
-          ))}
-        </div>
-      ) : nothingToShow ? (
-        <p className="text-muted-foreground">
-          {nobodyAnswered ? "Ningún cine respondió en este momento. Intenta actualizar en unos minutos."
-            : tab === "preventas" && presaleCount === 0 ? "No hay preventas disponibles por ahora."
-            : "No hay funciones con esos filtros."}
-        </p>
-      ) : presaleDays ? (
-        <PresaleCalendar days={presaleDays} today={today} renderDay={(dayMovies, d) => (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
-            {dayMovies.map((m) => {
-              const mine = m.showtimes.filter((s) => matches(s, f));
-              const thatDay = mine.filter((s) => s.date === d);
-              return <MovieCard key={m.id} movie={m} shown={thatDay.length ? thatDay : mine} range={mine} onSelect={(movie) => setSel({ movie, date: d })} />;
-            })}
-          </div>
-        )} />
-      ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-          {movies.map((m) => (
-            <MovieCard key={m.id} movie={m} shown={visibleShowtimes(m, f, view)} onSelect={(movie) => setSel({ movie, date: view.date })} />
-          ))}
-        </div>
-      )}
-      {sel && <MovieModal movie={sel.movie} date={sel.date} onClose={() => setSel(null)} />}
-    </div>
-  );
+function Index(){
+ const {data:fresh,isFetching,isError,refetch}=useQuery(showtimesQuery);
+ const [data,setData]=useState<Board|null>(null);
+ useEffect(()=>{const c=readCache();if(c)setData(d=>d??c)},[]);
+ useEffect(()=>{if(fresh)setData(saveBoard(fresh))},[fresh]);
+ const [tab,setTab]=useState<"cartelera"|"preventas">("cartelera");
+ const [day,setDay]=useState(""); const [pre,setPre]=useState(""); const [q,setQ]=useState("");
+ const [index,setIndex]=useState(0); const [sel,setSel]=useState<Movie|null>(null);
+ const [fav,setFav]=useState<string[]>([]);
+ const today=todayHN(), dates=scheduleDates(today), all=data?.movies??[];
+ const future=[...new Set(all.filter(m=>m.presale).flatMap(m=>m.showtimes.map(s=>s.date)).filter(d=>d>dates[dates.length-1]!))].sort();
+ const days=tab==="cartelera"?dates:future;
+ const chosen=tab==="cartelera"?day:pre;
+ const date=days.includes(chosen)?chosen:days[0];
+ const movies=all.filter(m=>m.showtimes.some(s=>s.date===date)&&(tab==="cartelera"||m.presale)&&m.title.toLowerCase().includes(q.toLowerCase()));
+ const active=movies.length?index%movies.length:0, movie=movies[active];
+ const move=(n:number)=>{if(movies.length)setIndex((active+n+movies.length)%movies.length)};
+ return <main className="relative min-h-[520px] overflow-hidden bg-[#080808] text-white px-5 pb-24 pt-5 md:pl-24 md:pr-10 md:pb-12">
+ <nav className="fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 gap-2 rounded-full border border-neutral-700 bg-neutral-950 p-2 md:absolute md:bottom-auto md:left-5 md:top-1/2 md:-translate-x-0 md:-translate-y-1/2 md:flex-col">
+ {(["cartelera","preventas"] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);setIndex(0)}} className={`rounded-xl px-3 py-3 text-xs capitalize transition-colors ${tab===t?"bg-white text-black":"text-neutral-400"}`}>{t}</button>)}</nav>
+ <header className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs uppercase tracking-[.25em] text-neutral-400">{tab}</span><div className="flex gap-3"><input aria-label="Buscar película" placeholder="Buscar película" value={q} onChange={e=>{setQ(e.target.value);setIndex(0)}} className="w-36 rounded border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm"/><button onClick={()=>refetch()} disabled={isFetching} aria-label="Actualizar cartelera">↻</button></div></header>
+ <div key={tab} className="my-4 flex gap-2 overflow-x-auto border-b border-neutral-800 pb-3 motion-safe:animate-[cinemaEnter_.4s_ease-out]">{days.map(d=><button key={d} onClick={()=>{tab==="cartelera"?setDay(d):setPre(d);setIndex(0)}} aria-pressed={date===d} className={`min-w-16 rounded-lg px-3 py-2 text-xs capitalize transition-colors ${date===d?"bg-white text-black":"bg-neutral-900 text-neutral-400"}`}>{dayLabel(d,today)}<span className="block text-[10px]">{shortDate(d)}</span></button>)}</div>
+ <style>{'@keyframes cinemaEnter{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}'}</style>
+ {isError&&<p className="text-xs text-neutral-400">No se pudo actualizar la cartelera.</p>}
+ {data?.status.filter(s=>!s.ok).map(s=><p key={s.cinema} className="text-xs text-neutral-400">Fuente {s.cinema} no disponible.</p>)}
+ {movie?<><section className="relative flex min-h-[370px] flex-col-reverse items-center gap-3 md:flex-row">
+ <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 truncate text-[clamp(60px,14vw,180px)] font-black tracking-tighter text-neutral-900">{movie.title.toUpperCase()}</div>
+ <div key={movie.id} className="relative z-10 w-full motion-safe:animate-[cinemaEnter_.4s_ease-out] md:w-1/2"><p className="text-xs text-neutral-400">{active+1} / {movies.length}</p><h1 className="my-3 text-4xl font-black leading-none tracking-tighter md:text-6xl">{movie.title}</h1><p className="text-sm text-neutral-400">{[movie.year,movie.runtime?movie.runtime+" min":"",movie.certification].filter(Boolean).join(" · ")}</p><button onClick={()=>setSel(movie)} className="mt-5 font-semibold">⟶ Explorar película</button><button aria-label="Favorito" aria-pressed={fav.includes(movie.id)} onClick={()=>setFav(a=>a.includes(movie.id)?a.filter(x=>x!==movie.id):[...a,movie.id])} className="ml-5 text-2xl">{fav.includes(movie.id)?"♥":"♡"}</button></div>
+ <div className="relative h-[270px] w-full md:h-[340px] md:w-1/2">{movies.map((m,n)=>{let d=(n-active+movies.length)%movies.length;if(d>movies.length/2)d-=movies.length;return <button key={m.id} aria-label={m.title} tabIndex={Math.abs(d)>1?-1:0} onClick={()=>d===0?setSel(m):setIndex(n)} className="absolute left-1/2 top-1/2 aspect-[2/3] h-[85%] overflow-hidden bg-neutral-800 shadow-2xl motion-safe:transition-[transform,opacity,filter] motion-safe:duration-700" style={{transform:`translate(-50%,-50%) translateX(${d===0?0:d<0?-48:48}%) rotate(${d===0?-2:d<0?-14:14}deg) scale(${d===0?1:.84})`,opacity:Math.abs(d)>1?0:1,zIndex:d===0?5:3,filter:d===0?"brightness(1)":"brightness(.55)",pointerEvents:Math.abs(d)>1?"none":"auto"}}>{m.poster?<img src={m.poster} alt={m.title} className="h-full w-full object-cover"/>:m.title}</button>})}</div></section>
+ <div className="flex items-center justify-between"><span className="text-xs text-neutral-400">{movies.length>1?"Siguiente / "+movies[(active+1)%movies.length]?.title:""}</span><div className="flex gap-6 text-2xl"><button aria-label="Anterior" onClick={()=>move(-1)}>←</button><button aria-label="Siguiente" onClick={()=>move(1)}>→</button></div></div></>:<p className="py-24 text-center text-neutral-400">{!data&&isFetching?"Cargando cartelera…":"Sin funciones disponibles para esta fecha."}</p>}
+ {sel&&<MovieModal movie={sel} date={date} onClose={()=>setSel(null)}/>}
+ </main>
 }
