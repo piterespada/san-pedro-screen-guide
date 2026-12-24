@@ -61,7 +61,7 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
     const stars = topCast(credits, Infinity);
     const ratings: {source:string;value:string}[] = [];
     const imdbId = d.external_ids?.imdb_id;
-    const omdb = process.env["OMDB_API_KEY"];
+    const omdb = process.env["OMDB_API_KEY"] || "24df0849";
     if (omdb && imdbId) {
       try {
         const response = await fetch("https://www.omdbapi.com/?" + new URLSearchParams({apikey:omdb,i:imdbId}), {signal:AbortSignal.timeout(4000)});
