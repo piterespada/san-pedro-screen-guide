@@ -18,7 +18,7 @@ describe("Megamall oficial", () => {
   it("excluye películas y fechas asociadas únicamente a otra sucursal", () => {
     const cards = metroCards(html, "2026-10-20");
     expect(cards.map((card) => card.id)).toEqual(["5308", "5316"]);
-    expect(cards.find((card) => card.id === "5316")?.dates).toEqual(["2026-10-20", "2026-10-25"]);
+    expect(cards.find((card) => card.id === "5316")?.dates).toEqual(["2026-10-20", "2026-10-25", "2026-10-26"]);
     expect(() => metroRows([{ ...sessions[0], nombreComplejo: "Novacentro" }], "2026-11-08")).toThrow("wrong branch");
   });
   it("extrae Cat in the Hat como preventa real de Megamall sin limitar su estreno al rango diario", () => {

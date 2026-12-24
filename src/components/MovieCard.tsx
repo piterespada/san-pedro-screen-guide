@@ -16,7 +16,7 @@ export function MovieCard({ movie, shown, range, onSelect }: {
   return (
     <button onClick={() => onSelect(movie)} className="group text-left">
       <div className="relative">
-        <Poster src={movie.poster} title={movie.title} className="transition group-hover:scale-105 group-hover:ring-2 group-hover:ring-primary" />
+        <Poster src={movie.poster} fallbackSrc={movie.posterAlt} title={movie.title} className="transition group-hover:scale-105 group-hover:ring-2 group-hover:ring-primary" />
         {movie.rerun && <RerunBadge className="absolute left-1.5 top-1.5" />}
       </div>
       <p className="mt-2 truncate text-sm font-medium">{movie.title}</p>

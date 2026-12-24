@@ -1,5 +1,6 @@
 import { load } from "cheerio/slim";
 import { group, inScheduleRange, type Audio, type Format, type Listing, type SessionRow } from "./movies";
+import { explicitSessionLink } from "./tickets";
 import { isRerun } from "./titles";
 
 export const MEGAMALL = 509;
@@ -59,7 +60,8 @@ export function metroRows(json: unknown, date: string): SessionRow[] {
       const time = text(session["horaComienzoOriginal"]).slice(0, 5);
       if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) return [];
       const audio: Audio | undefined = session["subtitulada"] === true ? "SUB" : session["doblada"] === true ? "DOB" : undefined;
-      return [{ date, formats, audio, time }];
+      const ticket = explicitSessionLink("megamall", session);
+      return [{ date, formats, audio, time, ...(ticket ? { ticket } : {}) }];
     });
   });
 }

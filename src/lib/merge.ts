@@ -26,6 +26,6 @@ export function merge(parts: Listing[]): Movie[] {
     m.showtimes.push(...p.showtimes);
   }
   return out
-    .map(({ names, ...m }) => ({ ...m, title: pickTitle(names) }))
+    .map(({ names, ...m }) => ({ ...m, title: pickTitle(names), sourceIds: [...new Set(names.map(titleKey))] }))
     .sort((a, b) => a.title.localeCompare(b.title));
 }

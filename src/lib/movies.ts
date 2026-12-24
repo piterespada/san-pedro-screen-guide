@@ -1,3 +1,5 @@
+import type { TicketLink } from "./tickets";
+
 export const CINEMAS = [
   { id: "citymall", name: "Cinemark Citymall", url: "https://api.cinemarkca.com/api/vista/data/billboard?cinema_id=774" },
   { id: "galerias", name: "Cinemark Galerías", url: "https://api.cinemarkca.com/api/vista/data/billboard?cinema_id=2200" },
@@ -15,7 +17,7 @@ export type Seating = "D-BOX" | "Tradicional";
  * Sessions of one cinema on one date sharing the same formats, audio and seating.
  * Format, audio and seating belong to the session itself, not to the movie. `date` is YYYY-MM-DD.
  */
-export type Showtime = { cinema: CinemaId; date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; times: string[] };
+export type Showtime = { cinema: CinemaId; date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; times: string[]; tickets?: Record<string, TicketLink> };
 /** An actor from TMDb's credits: real name, the character they play, and a profile photo when TMDb has one. */
 export type CastMember = { name: string; character?: string | undefined; photo?: string | undefined };
 
@@ -24,7 +26,10 @@ export type Movie = {
   cast: string[]; rating: number; runtime: number; showtimes: Showtime[];
   /** Main cast with photos and characters, from TMDb (absent when TMDb has no match). */
   topCast?: CastMember[] | undefined;
+  genres?: string[]; crew?: CastMember[]; originalTitle?: string | undefined; countries?: string[]; companies?: string[]; ratings?: {source:string; value:string}[]; imdbId?: string | undefined;
   year?: string | undefined; tmdbId?: number | undefined; posterAlt?: string | undefined;
+  /** Earlier listing IDs retained when TMDb joins multiple cinema titles. */
+  sourceIds?: string[];
   /** Age classification given by the cinema (e.g. "+13", "A", "+18"). */
   certification?: string | undefined;
   /** YouTube link to the trailer. */
@@ -44,7 +49,7 @@ export type Listing = {
   trailer?: string | undefined; presale?: boolean | undefined; opening?: string | undefined; rerun?: boolean | undefined; showtimes: Showtime[];
 };
 
-export type SessionRow = { date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; time: string };
+export type SessionRow = { date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; time: string; ticket?: TicketLink | undefined };
 
 /** Group raw sessions into Showtime entries per (date, formats, audio, seating). */
 export function group(cinema: CinemaId, rows: SessionRow[]): Showtime[] {
@@ -52,7 +57,16 @@ export function group(cinema: CinemaId, rows: SessionRow[]): Showtime[] {
   for (const r of rows) {
     const k = `${r.date}|${r.formats.join("+")}|${r.audio ?? ""}|${r.seating ?? ""}`;
     if (!map.has(k)) map.set(k, { cinema, date: r.date, formats: r.formats, audio: r.audio, seating: r.seating, times: [] });
-    map.get(k)!.times.push(r.time);
+    const showtime = map.get(k)!;
+    showtime.times.push(r.time);
+    if (r.ticket) {
+      showtime.tickets ??= {};
+      const existing = showtime.tickets[r.time];
+      const priority = { cinema: 0, movie: 1, session: 2 };
+      if (!existing || priority[r.ticket.scope] > priority[existing.scope]) {
+        showtime.tickets[r.time] = r.ticket;
+      }
+    }
   }
   return [...map.values()]
     .map((s) => ({ ...s, times: [...new Set(s.times)].sort() }))
@@ -62,10 +76,33 @@ export function group(cinema: CinemaId, rows: SessionRow[]): Showtime[] {
 const TZ = "America/Tegucigalpa";
 export const todayHN = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
 
-/** Today plus five future days, inclusive, without depending on the browser's timezone. */
+/** Today plus six future days, inclusive, without depending on the browser's timezone. */
 export function scheduleDates(today: string): string[] {
   const start = Date.parse(`${today}T00:00:00Z`);
-  return Array.from({ length: 6 }, (_, offset) => new Date(start + offset * 86_400_000).toISOString().slice(0, 10));
+  return Array.from({ length: 7 }, (_, offset) => new Date(start + offset * 86_400_000).toISOString().slice(0, 10));
+}
+
+export type CinemaView = "cartelera" | "preventas";
+
+/** The two navigators never share dates. Preventas shows real published screenings only. */
+export function datesForView(movies: Movie[], today: string, view: CinemaView): string[] {
+  const regular = scheduleDates(today);
+  if (view === "cartelera") return regular;
+  const end = regular[regular.length - 1]!;
+  return [...new Set(movies.filter((m) => m.presale).flatMap((m) =>
+    m.showtimes.map((s) => s.date).filter((date) => date > end)))].sort();
+}
+
+/** Resolve a selected card against fresh data rather than freezing the cached movie. */
+export function resolveMovie(selected: Movie, movies: Movie[]): Movie | undefined {
+  if (selected.tmdbId) {
+    const match = movies.find((m) => m.tmdbId === selected.tmdbId);
+    if (match) return match;
+  }
+  const ids = new Set([selected.id, ...(selected.sourceIds ?? [])]);
+  return movies.find((m) =>
+    (!selected.tmdbId || !m.tmdbId || selected.tmdbId === m.tmdbId) &&
+    [m.id, ...(m.sourceIds ?? [])].some((id) => ids.has(id)));
 }
 
 export function inScheduleRange(date: string, today: string): boolean {

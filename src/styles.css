@@ -164,3 +164,22 @@
 @utility badge-dbox { background: color-mix(in oklab, var(--badge-dbox) 22%, transparent); color: var(--badge-dbox); }
 @utility badge-iv { background: color-mix(in oklab, var(--badge-iv) 22%, transparent); color: var(--badge-iv); }
 @utility badge-premier { background: color-mix(in oklab, var(--badge-premier) 22%, transparent); color: var(--badge-premier); }
+
+/* Cinematic V8: native scrollbars keep the contrast of the dark UI on every platform. */
+.cinema-scrollbar {
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: #484848 #171717;
+}
+.cinema-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+.cinema-scrollbar::-webkit-scrollbar-track { background: #171717; border-radius: 8px; }
+.cinema-scrollbar::-webkit-scrollbar-thumb { background: #484848; border-radius: 8px; }
+.cinema-shell button:focus-visible, .cinema-shell a:focus-visible, .cinema-dialog button:focus-visible, .cinema-dialog a:focus-visible {
+  outline: 2px solid #e5e5e5;
+  outline-offset: 2px;
+}
+.cinema-shell label:focus-within { outline: 2px solid #737373; }
+@keyframes cinemaEnter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}

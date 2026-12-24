@@ -44,8 +44,8 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
     }
     if (!hit) return m;
     const [d, credits] = await Promise.all([
-      request(`/movie/${hit.id}?append_to_response=release_dates`, key, LANG),
-      request(`/movie/${hit.id}/credits`, key, LANG),
+      request(`/movie/${hit.id}?append_to_response=release_dates,external_ids`, key, LANG),
+      request(`/movie/${hit.id}/credits`, key, LANG).catch(() => null),
     ]);
     if (!d) return m;
     // A vague guess (subtitle / keyword search) must at least have the same length as the cinema's movie.
@@ -57,8 +57,28 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
     // (matching its localized or original title), so a wrong search hit never renames a movie.
     const named = (x: unknown) => typeof x === "string" && x.trim() !== "" && sameMovie(m.title, x);
     // Synopsis in Spanish from TMDb: es-MX, then es-ES when es-MX has none.
-    const overview = text(d.overview) || text((await request(`/movie/${hit.id}`, key, "es-ES"))?.overview);
-    const stars = topCast(credits);
+    const overview = text(d.overview) || text((await request(`/movie/${hit.id}`, key, "es-ES").catch(() => null))?.overview);
+    const stars = topCast(credits, Infinity);
+    const ratings: {source:string;value:string}[] = [];
+    const imdbId = d.external_ids?.imdb_id;
+    const omdb = process.env["OMDB_API_KEY"] || "24df0849";
+    if (omdb && imdbId) {
+      try {
+        const response = await fetch("https://www.omdbapi.com/?" + new URLSearchParams({apikey:omdb,i:imdbId}), {signal:AbortSignal.timeout(4000)});
+        const result = await response.json();
+        if (response.ok && result.Response === "True") {
+          if (Array.isArray(result.Ratings)) {
+            for (const r of result.Ratings) if (typeof r.Source === "string" && typeof r.Value === "string" && r.Value !== "N/A") ratings.push({source:r.Source,value:r.Value});
+          }
+          if (!ratings.some((r) => r.source === "Internet Movie Database") && /^\d(?:\.\d+)?$|^10(?:\.0+)?$/.test(text(result.imdbRating))) {
+            ratings.push({ source: "Internet Movie Database", value: result.imdbRating + "/10" });
+          }
+          if (!ratings.some((r) => r.source === "Metacritic") && /^(?:100|\d{1,2})$/.test(text(result.Metascore))) {
+            ratings.push({ source: "Metacritic", value: result.Metascore + "/100" });
+          }
+        }
+      } catch { /* optional ratings must not interrupt listings */ }
+    }
     return {
       ...m,
       title: named(d.title) || named(d.original_title) ? String(d.title || d.original_title).trim() : m.title,
@@ -74,6 +94,13 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
       year: d.release_date?.slice(0, 4),
       certification: m.certification ?? cert,
       tmdbId: d.id,
+      imdbId,
+      ratings,
+      originalTitle: d.original_title,
+      genres: (d.genres ?? []).map((g:any)=>g.name),
+      countries: (d.production_countries ?? []).map((g:any)=>g.name),
+      companies: (d.production_companies ?? []).map((g:any)=>g.name),
+      crew: (credits?.crew ?? []).filter((c:any)=>["Director","Writer","Screenplay","Producer","Original Music Composer","Director of Photography","Editor","Production Design"].includes(c.job)).map((c:any)=>({name:c.name,character:c.job,photo:c.profile_path?"https://image.tmdb.org/t/p/w185"+c.profile_path:undefined})),
       // The cinema's own poster always wins; TMDb's only when the cinema gave no image URL (or a placeholder).
       poster: m.poster && !m.poster.includes("placehold.co") ? m.poster : d.poster_path ? IMG + d.poster_path : m.poster,
       posterAlt: d.poster_path ? IMG + d.poster_path : undefined,
@@ -83,20 +110,26 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
   }
 }
 
-export async function enrich(movies: Movie[], key: string | undefined) {
+export async function enrich(movies: Movie[], key: string | undefined, request: TmdbRequest = req) {
   if (!key) return movies;
-  const found = await Promise.all(movies.map((m) => lookup(m, key)));
+  const found = await Promise.all(movies.map((m) => lookup(m, key, request)));
   // Second pass: titles TMDb resolved to the same film become one card.
   const out: Movie[] = [];
   for (const m of found) {
     const dup = m.tmdbId ? out.find((x) => x.tmdbId === m.tmdbId) : undefined;
     if (dup) {
+      dup.sourceIds = [...new Set([dup.id, ...(dup.sourceIds ?? []), m.id, ...(m.sourceIds ?? [])])];
       dup.showtimes.push(...m.showtimes);
+      dup.poster ||= m.poster;
+      dup.posterAlt ||= m.posterAlt;
+      if (!dup.ratings?.length && m.ratings?.length) dup.ratings = m.ratings;
+      if (!dup.topCast?.length && m.topCast?.length) dup.topCast = m.topCast;
+      if (!dup.crew?.length && m.crew?.length) dup.crew = m.crew;
       dup.presale = !!dup.presale && !!m.presale;
       dup.rerun = !!dup.rerun || !!m.rerun;
       dup.trailer ||= m.trailer;
       if (m.opening && (!dup.opening || m.opening < dup.opening)) dup.opening = m.opening;
-    } else out.push(m);
+    } else out.push({ ...m, showtimes: [...m.showtimes] });
   }
   return out;
 }
