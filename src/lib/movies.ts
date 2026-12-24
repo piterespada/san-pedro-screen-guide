@@ -24,6 +24,7 @@ export type Movie = {
   cast: string[]; rating: number; runtime: number; showtimes: Showtime[];
   /** Main cast with photos and characters, from TMDb (absent when TMDb has no match). */
   topCast?: CastMember[] | undefined;
+  genres?: string[]; crew?: CastMember[]; originalTitle?: string; countries?: string[]; companies?: string[]; ratings?: {source:string; value:string}[]; imdbId?: string;
   year?: string | undefined; tmdbId?: number | undefined; posterAlt?: string | undefined;
   /** Age classification given by the cinema (e.g. "+13", "A", "+18"). */
   certification?: string | undefined;
