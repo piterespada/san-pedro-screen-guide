@@ -164,3 +164,34 @@
 @utility badge-dbox { background: color-mix(in oklab, var(--badge-dbox) 22%, transparent); color: var(--badge-dbox); }
 @utility badge-iv { background: color-mix(in oklab, var(--badge-iv) 22%, transparent); color: var(--badge-iv); }
 @utility badge-premier { background: color-mix(in oklab, var(--badge-premier) 22%, transparent); color: var(--badge-premier); }
+
+
+/* Editorial cinema presentation; the underlying semantic theme and badge tokens remain intact. */
+.cinema-site { background: radial-gradient(ellipse 90% 480px at 50% 0%, rgba(110, 35, 58, .11), transparent 70%), #101014; color: #f4f4f5; }
+.cinema-topline { height: 3px; background: linear-gradient(90deg,#ed5172,#f18b5b 55%,#a84e9b); }
+.cinema-logo { color: white; background: linear-gradient(145deg,#fa5871,#a72d54); box-shadow: 0 8px 24px rgba(239,67,100,.18); }
+.cinema-icon-button { background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.10); color: #e4e4e7; transition: background .2s; }
+.cinema-icon-button:hover { background: rgba(255,255,255,.12); }
+.cinema-hero { margin-top: 28px; isolation: isolate; background: radial-gradient(ellipse at 95% 5%,rgba(196,59,98,.27),transparent 50%), linear-gradient(110deg,#211822 5%,#241b29 55%,#15151d); border:1px solid rgba(255,255,255,.09); }
+.cinema-hero-glow { position:absolute; inset:0; z-index:-1; opacity:.45; background:repeating-linear-gradient(125deg,transparent 0,transparent 76px,rgba(255,255,255,.018) 77px,transparent 78px); }
+.cinema-hero-rings { border:1px solid rgba(255,255,255,.12); box-shadow:0 0 0 65px rgba(255,255,255,.018), 0 0 0 130px rgba(255,255,255,.012),0 0 0 195px rgba(255,255,255,.008); }
+.cinema-gradient-text { background:linear-gradient(100deg,#ffb3a7,#fb6d90 60%,#c687ef); background-clip:text; -webkit-background-clip:text; color:transparent; }
+.cinema-field { background:#1d1d23; border:1px solid #36343d; transition:border-color .2s; }
+.cinema-field:focus-within,.cinema-field:focus { border-color:#ee6483; }
+.cinema-field option { background:#1d1d23; }
+.cinema-tab { color:#a1a1aa; border-bottom:2px solid transparent; transition:color .2s; }
+.cinema-tab:hover { color:white; }
+.cinema-tab.is-active { color:#fff; border-color:#fb7185; }
+.cinema-date { color:#b8b8c2; background:#1d1d23; border:1px solid #34343c; transition:background .2s,border-color .2s; }
+.cinema-date:hover { background:#2b252e; border-color:#a35d75; }
+.cinema-date.is-active { color:white; background:#a83353; border-color:#d45475; }
+.cinema-poster-wrap { background:#25252e; border:1px solid rgba(255,255,255,.08); box-shadow:0 10px 28px rgba(0,0,0,.16); }
+.cinema-poster-image { border-radius:0 !important; }
+.cinema-poster-shade { background:linear-gradient(to top,rgba(10,8,14,.65),transparent 40%); opacity:.35; transition:opacity .2s; }
+.cinema-movie-card:hover .cinema-poster-shade { opacity:1; }
+.cinema-card-action { opacity:0; transform:translateY(7px); transition:opacity .2s,transform .2s; }
+.cinema-movie-card:hover .cinema-card-action,.cinema-movie-card:focus-visible .cinema-card-action { opacity:1; transform:translateY(0); }
+.cinema-movie-card:focus-visible { outline:2px solid #fb7185; outline-offset:5px; border-radius:12px; }
+.cinema-date-scroll { scrollbar-color:#5b3a4a transparent; }
+@media (hover:none) { .cinema-card-action { display:none; } }
+@media (prefers-reduced-motion:reduce) { .cinema-site *, .cinema-site *::before, .cinema-site *::after { transition-duration:0.01ms !important; animation-duration:0.01ms !important; } }

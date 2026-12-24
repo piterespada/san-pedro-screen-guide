@@ -3,33 +3,25 @@ import { Badge } from "./Badge";
 import { Poster } from "./Poster";
 import { RerunBadge } from "./RerunBadge";
 
-/**
- * Poster card used by both the regular listing and the pre-sale calendar.
- * `shown` are the sessions on screen (they decide the badges and the cinema count);
- * `range` (pre-sales) are all the movie's sessions, to show its whole pre-sale window.
- */
 export function MovieCard({ movie, shown, range, onSelect }: {
   movie: Movie; shown: Showtime[]; range?: Showtime[] | undefined; onSelect: (movie: Movie) => void;
 }) {
   const badges = [...new Set(shown.flatMap((s) => [...s.formats, ...(s.audio ? [s.audio] : [])]))];
   const span = movie.presale ? dateSpan(range ?? shown) : null;
+  const cinemaCount = new Set(shown.map((s) => s.cinema)).size;
   return (
-    <button onClick={() => onSelect(movie)} className="group text-left">
-      <div className="relative">
-        <Poster src={movie.poster} title={movie.title} className="transition group-hover:scale-105 group-hover:ring-2 group-hover:ring-primary" />
-        {movie.rerun && <RerunBadge className="absolute left-1.5 top-1.5" />}
+    <button type="button" onClick={() => onSelect(movie)} className="cinema-movie-card group min-w-0 text-left" aria-label={`Ver detalles y horarios de ${movie.title}`}>
+      <div className="cinema-poster-wrap relative overflow-hidden rounded-2xl">
+        <Poster src={movie.poster} title={movie.title} className="cinema-poster-image transition-transform duration-500 group-hover:scale-[1.055]" />
+        <div className="cinema-poster-shade pointer-events-none absolute inset-0" />
+        {movie.rerun && <RerunBadge className="absolute left-2 top-2" />}
+        {movie.presale && <span className="absolute right-2 top-2 rounded-md bg-rose-500 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white">Preventa</span>}
+        <div className="cinema-card-action pointer-events-none absolute inset-x-3 bottom-3 rounded-lg bg-rose-500 px-3 py-2.5 text-center text-xs font-bold text-white">Ver horarios y detalles</div>
       </div>
-      <p className="mt-2 truncate text-sm font-medium">{movie.title}</p>
-      <p className="text-xs text-muted-foreground">{[movie.rating ? `★ ${movie.rating}` : "", movie.year, `${new Set(shown.map((s) => s.cinema)).size} cine(s)`].filter(Boolean).join(" · ")}</p>
-      {movie.presale && (
-        <div className="mt-0.5 text-xs">
-          {movie.opening && <p className="font-medium text-primary">Estreno: {shortDate(movie.opening)}</p>}
-          {span && <p className="text-muted-foreground">Preventa: {span[0] === span[1] ? shortDate(span[0]) : `${shortDate(span[0])} – ${shortDate(span[1])}`}</p>}
-        </div>
-      )}
-      <div className="mt-1 flex flex-wrap gap-1">
-        {badges.map((k) => <Badge key={k} kind={k} />)}
-      </div>
+      <h3 className="mt-3 line-clamp-2 text-[13px] font-bold leading-snug text-zinc-100 transition-colors group-hover:text-rose-300 sm:text-[15px]">{movie.title}</h3>
+      <p className="mt-1.5 text-[11px] text-zinc-400 sm:text-xs">{[movie.rating ? `★ ${movie.rating.toFixed(1)}` : "", movie.year, `${cinemaCount} ${cinemaCount === 1 ? "cine" : "cines"}`].filter(Boolean).join(" · ")}</p>
+      {movie.presale && <div className="mt-1 text-[11px] leading-5">{movie.opening && <p className="font-semibold text-rose-300">Estreno: {shortDate(movie.opening)}</p>}{span && <p className="text-zinc-400">Funciones: {span[0] === span[1] ? shortDate(span[0]) : `${shortDate(span[0])} – ${shortDate(span[1])}`}</p>}</div>}
+      <div className="mt-2.5 flex flex-wrap gap-1.5">{badges.slice(0, 4).map((k) => <Badge key={k} kind={k} />)}{badges.length > 4 && <span className="text-[10px] text-zinc-400">+{badges.length - 4}</span>}</div>
     </button>
   );
 }
