@@ -44,7 +44,7 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
     }
     if (!hit) return m;
     const [d, credits] = await Promise.all([
-      request(`/movie/${hit.id}?append_to_response=release_dates`, key, LANG),
+      request(`/movie/${hit.id}?append_to_response=release_dates,external_ids`, key, LANG),
       request(`/movie/${hit.id}/credits`, key, LANG),
     ]);
     if (!d) return m;
@@ -58,7 +58,19 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
     const named = (x: unknown) => typeof x === "string" && x.trim() !== "" && sameMovie(m.title, x);
     // Synopsis in Spanish from TMDb: es-MX, then es-ES when es-MX has none.
     const overview = text(d.overview) || text((await request(`/movie/${hit.id}`, key, "es-ES"))?.overview);
-    const stars = topCast(credits);
+    const stars = topCast(credits, Infinity);
+    const ratings: {source:string;value:string}[] = [];
+    const imdbId = d.external_ids?.imdb_id;
+    const omdb = process.env["OMDB_API_KEY"];
+    if (omdb && imdbId) {
+      try {
+        const response = await fetch("https://www.omdbapi.com/?" + new URLSearchParams({apikey:omdb,i:imdbId}), {signal:AbortSignal.timeout(4000)});
+        const result = await response.json();
+        if (response.ok && result.Response === "True" && Array.isArray(result.Ratings)) {
+          for (const r of result.Ratings) if (typeof r.Source === "string" && typeof r.Value === "string" && r.Value !== "N/A") ratings.push({source:r.Source,value:r.Value});
+        }
+      } catch { /* optional ratings must not interrupt listings */ }
+    }
     return {
       ...m,
       title: named(d.title) || named(d.original_title) ? String(d.title || d.original_title).trim() : m.title,
@@ -74,6 +86,13 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
       year: d.release_date?.slice(0, 4),
       certification: m.certification ?? cert,
       tmdbId: d.id,
+      imdbId,
+      ratings,
+      originalTitle: d.original_title,
+      genres: (d.genres ?? []).map((g:any)=>g.name),
+      countries: (d.production_countries ?? []).map((g:any)=>g.name),
+      companies: (d.production_companies ?? []).map((g:any)=>g.name),
+      crew: (credits?.crew ?? []).filter((c:any)=>["Director","Writer","Screenplay","Producer","Original Music Composer","Director of Photography","Editor","Production Design"].includes(c.job)).map((c:any)=>({name:c.name,character:c.job,photo:c.profile_path?"https://image.tmdb.org/t/p/w185"+c.profile_path:undefined})),
       // The cinema's own poster always wins; TMDb's only when the cinema gave no image URL (or a placeholder).
       poster: m.poster && !m.poster.includes("placehold.co") ? m.poster : d.poster_path ? IMG + d.poster_path : m.poster,
       posterAlt: d.poster_path ? IMG + d.poster_path : undefined,
