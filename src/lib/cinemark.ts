@@ -1,4 +1,5 @@
 import { group, inScheduleRange, type Audio, type CinemaId, type Format, type Listing, type SessionRow, type Seating } from "./movies";
+import { cinemarkMovieLink, explicitSessionLink } from "./tickets";
 import { isRerun, titleKey } from "./titles";
 
 // Parser for Cinemark's official billboard API:
@@ -11,6 +12,7 @@ type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const identifier = (v: unknown) => typeof v === "number" ? String(v) : str(v);
 
 /**
  * Version titles embed the technology and audio: "Street Fighter (2D SUB XD DBOX -HN)".
@@ -96,7 +98,8 @@ export function parseBillboard(json: unknown, cinema: CinemaId, today: string): 
       const m = obj(raw);
       const title = m && str(m["title"]);
       if (!m || !title) continue;
-      const key = str(m["corporate_film_id"]) || str(m["film_HO_code"]) || titleKey(title);
+      const key = identifier(m["corporate_film_id"]) || identifier(m["film_HO_code"]) || titleKey(title);
+      const movieLink = cinemarkMovieLink(cinema, m["corporate_film_id"]);
       const meta = metaOf(m, title, today);
       let film = films.get(key);
       if (!film) films.set(key, (film = { meta, rows: [] }));
@@ -122,7 +125,7 @@ export function parseBillboard(json: unknown, cinema: CinemaId, today: string): 
           const time = str(session["hour"]).slice(0, 5) || str(session["showtime"]).slice(11, 16);
           if (!/^\d{4}-\d{2}-\d{2}$/.test(sessionDate) || sessionDate < today || !/^\d{2}:\d{2}$/.test(time)) continue;
           if (!film.meta.presale && !inScheduleRange(sessionDate, today)) continue;
-          film.rows.push({ date: sessionDate, formats, audio, seating, time });
+          film.rows.push({ date: sessionDate, formats, audio, seating, time, ticket: explicitSessionLink(cinema, session) ?? movieLink });
         }
       }
     }

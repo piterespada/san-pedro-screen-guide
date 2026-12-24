@@ -19,23 +19,23 @@ function ActorPhoto({ photo, name }: { photo?: string | undefined; name: string 
 }
 
 /** IMDb-style row of round cast photos: name on top, the character they play below in gray. Scrolls sideways. */
-export function CastCarousel({ cast }: { cast: CastMember[] }) {
+export function CastCarousel({ cast, label = "Elenco principal" }: { cast: CastMember[]; label?: string }) {
   const track = useRef<HTMLUListElement | null>(null);
   const scroll = (dir: 1 | -1) => track.current?.scrollBy({ left: dir * track.current.clientWidth * 0.8, behavior: "smooth" });
   if (!cast.length) return null;
   return (
-    <section aria-label="Elenco principal">
+    <section aria-label={label}>
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Elenco principal</h3>
-        <div className="hidden gap-1 sm:flex">
-          <button onClick={() => scroll(-1)} aria-label="Ver actores anteriores" className="rounded-full bg-secondary px-2.5 py-0.5 text-base">‹</button>
-          <button onClick={() => scroll(1)} aria-label="Ver más actores" className="rounded-full bg-secondary px-2.5 py-0.5 text-base">›</button>
+        <h3 className="text-sm font-semibold">{label}</h3>
+        <div className="flex gap-1">
+          <button onClick={() => scroll(-1)} aria-label={"Ver anteriores: " + label} className="rounded-full bg-secondary px-2.5 py-0.5 text-base">‹</button>
+          <button onClick={() => scroll(1)} aria-label={"Ver más: " + label} className="rounded-full bg-secondary px-2.5 py-0.5 text-base">›</button>
         </div>
       </div>
-      <ul ref={track} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:thin]">
+      <ul ref={track} className="cinema-scrollbar flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-2">
         {cast.map((c, i) => (
           <li key={`${c.name}-${i}`} className="w-20 shrink-0 snap-start text-center sm:w-24">
-            <ActorPhoto photo={c.photo} name={c.name} />
+            <ActorPhoto key={c.photo ?? ""} photo={c.photo} name={c.name} />
             <p className="mt-2 text-xs font-medium leading-tight">{c.name}</p>
             {c.character && <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground">{c.character}</p>}
           </li>
