@@ -1,7 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { ExternalLink, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { CINEMAS, datesForView, dateSpan, dayLabel, isPast, longDate, nowHN, shortDate, type CinemaView, type Movie } from "@/lib/movies";
+import { CINEMAS, datesForView, dateSpan, dayLabel, isPast, longDate, nowHN, sessionsForView, shortDate, type CinemaView, type Movie } from "@/lib/movies";
+import type { Status } from "@/lib/cache";
 import { ticketFor, ticketLabel } from "@/lib/tickets";
 import { useNow } from "@/hooks/use-now";
 import { Badge } from "./Badge";
@@ -18,14 +19,14 @@ const JOBS: Record<string, string> = {
 };
 const RATING_NAMES: Record<string, string> = { "Internet Movie Database": "IMDb" };
 
-export function MovieModal({ movie, date, view, loading = false, onClose }: {
-  movie: Movie; date?: string | undefined; view: CinemaView; loading?: boolean; onClose: () => void;
+export function MovieModal({ movie, date, view, loading = false, status, onClose }: {
+  movie: Movie; date?: string | undefined; view: CinemaView; loading?: boolean; status?: Status[] | undefined; onClose: () => void;
 }) {
   const trigger = useRef<HTMLElement | null>(typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const now = useNow();
   const today = nowHN(now).date;
   const dates = datesForView([movie], today, view);
-  const upcoming = movie.showtimes.filter((s) => dates.includes(s.date));
+  const upcoming = sessionsForView(movie, today, view);
   const span = dateSpan(upcoming);
 
   const [chosen, setDay] = useState<string | undefined>(date);
@@ -108,6 +109,8 @@ export function MovieModal({ movie, date, view, loading = false, onClose }: {
               {cinemas.length === 0 ? <p className="text-sm text-muted-foreground">Sin funciones para este día.</p> : cinemas.map((c) => (
                 <div key={c.id} className="min-w-0 rounded-lg bg-secondary p-3">
                   <p className="font-semibold">{c.name}</p>
+                  {status?.find((s) => s.cinema === c.id)?.state === "stale" && <p className="text-xs text-muted-foreground">Horarios guardados: confirma directamente con el cine.</p>}
+                  {status?.find((s) => s.cinema === c.id)?.state === "partial" && <p className="text-xs text-muted-foreground">Algunas funciones podrían faltar.</p>}
                   <div className="mt-1 divide-y divide-border">
                     {rows.filter((s) => s.cinema === c.id).map((s, i) => (
                       <div key={i} className="flex min-w-0 flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-3">

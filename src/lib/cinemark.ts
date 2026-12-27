@@ -12,6 +12,7 @@ type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const duration = (v: unknown) => { const n = Number(typeof v === "number" ? v : str(v)); return Number.isFinite(n) && n > 0 && n <= 600 ? n : undefined; };
 const identifier = (v: unknown) => typeof v === "number" ? String(v) : str(v);
 
 /**
@@ -43,6 +44,7 @@ export function youtubeUrl(raw: string): string | undefined {
   try {
     const u = new URL(raw);
     const host = u.hostname.replace(/^(www|m)\./, "");
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return undefined;
     if (host === "youtu.be") return u.toString();
     if (host === "youtube.com" || host === "youtube-nocookie.com") {
       const embed = u.pathname.match(/^\/embed\/([\w-]{11})/)?.[1];
@@ -70,7 +72,7 @@ function metaOf(m: Json, title: string, today: string): Meta {
     title,
     poster: /^https?:\/\//.test(graphic) ? graphic : undefined, // empty -> TMDb supplies the poster later
     synopsis: str(m["synopsis"]) || undefined,
-    runtime: Number(str(m["runtime"])) || undefined,
+    runtime: duration(m["runtime"]),
     director: names("director").join(", ") || undefined,
     cast: names("actor"),
     certification: str(m["rating"]) || undefined,
@@ -87,7 +89,7 @@ function metaOf(m: Json, title: string, today: string): Meta {
  * of showing made-up data.
  */
 export function parseBillboard(json: unknown, cinema: CinemaId, today: string): Listing[] {
-  if (!Array.isArray(json)) throw new Error("billboard: unexpected response shape");
+  if (!Array.isArray(json) || (json.length > 0 && !json.some((entry) => Array.isArray(obj(entry)?.["movies"])))) throw new Error("billboard: unexpected response shape");
   const films = new Map<string, { meta: Meta; rows: SessionRow[] }>();
 
   for (const entry of json) {
@@ -100,7 +102,7 @@ export function parseBillboard(json: unknown, cinema: CinemaId, today: string): 
       if (!m || !title) continue;
       const key = identifier(m["corporate_film_id"]) || identifier(m["film_HO_code"]) || titleKey(title);
       const movieLink = cinemarkMovieLink(cinema, m["corporate_film_id"]);
-      const meta = metaOf(m, title, today);
+      const meta = { ...metaOf(m, title, today), sourceId: identifier(m["corporate_film_id"]) ? "cinemark:" + identifier(m["corporate_film_id"]) : identifier(m["film_HO_code"]) ? cinema + ":" + identifier(m["film_HO_code"]) : undefined };
       let film = films.get(key);
       if (!film) films.set(key, (film = { meta, rows: [] }));
       else { // later dates only fill what the first one lacked
@@ -123,9 +125,9 @@ export function parseBillboard(json: unknown, cinema: CinemaId, today: string): 
           if (!session) continue;
           const sessionDate = str(session["day"]).slice(0, 10) || str(session["showtime"]).slice(0, 10) || date;
           const time = str(session["hour"]).slice(0, 5) || str(session["showtime"]).slice(11, 16);
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(sessionDate) || sessionDate < today || !/^\d{2}:\d{2}$/.test(time)) continue;
-          if (!film.meta.presale && !inScheduleRange(sessionDate, today)) continue;
-          film.rows.push({ date: sessionDate, formats, audio, seating, time, ticket: explicitSessionLink(cinema, session) ?? movieLink });
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(sessionDate) || sessionDate < today || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) continue;
+          if (!meta.presale && !inScheduleRange(sessionDate, today)) continue;
+          film.rows.push({ date: sessionDate, formats, audio, seating, time, ticket: explicitSessionLink(cinema, session) ?? movieLink, presale: meta.presale });
         }
       }
     }

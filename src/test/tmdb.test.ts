@@ -51,7 +51,7 @@ describe("search fallbacks", () => {
   const route = (hits: Record<string, number>, runtime = 143, title = "Cars"): Route => (p, lang) => {
     if (p.startsWith("/search/movie")) return { results: hits[p] ? [{ id: hits[p], title, original_title: title }] : [] };
     if (p.startsWith("/movie/9/credits")) return credits;
-    if (p.startsWith("/movie/9")) return lang === "es-MX" ? details({ runtime, title: "Otra", original_title: "Other" }) : null;
+    if (p.startsWith("/movie/9")) return lang === "es-MX" ? details({ runtime, title: "Otra", original_title: "Other", release_date: title === "Cars" ? "2006-06-09" : "2026-12-01" }) : null;
     return null;
   };
 
@@ -125,7 +125,7 @@ describe("choosing the right result", () => {
   const callMe = { id: 1, title: "Llámame por tu nombre", original_title: "Call Me by Your Name", release_date: "2017-10-27" };
   const yourName = { id: 9, title: "Your Name", original_title: "君の名は。", release_date: "2016-08-26" };
   const route = (results: unknown[]): Route => (p) =>
-    p.startsWith("/search/movie") ? { results } : p.startsWith("/movie/9/credits") ? credits : p.startsWith("/movie/9") ? details({ id: 9, title: "Your Name", original_title: "君の名は。" }) : null;
+    p.startsWith("/search/movie") ? { results } : p.startsWith("/movie/9/credits") ? credits : p.startsWith("/movie/9") ? details({ id: 9, title: "Your Name", original_title: "君の名は。", release_date: "2016-08-26" }) : null;
 
   it("skips a first result that only contains the title and takes the exact one", async () => {
     const out = await lookup(movie({ title: "Your Name", runtime: 106 }), "key", fake(route([callMe, yourName])).request);

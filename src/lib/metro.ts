@@ -1,4 +1,4 @@
-import { load } from "cheerio/slim";
+import { attr, elements, first, hasClass, parseHtml, textContent } from "./html";
 import { group, inScheduleRange, type Audio, type Format, type Listing, type SessionRow } from "./movies";
 import { explicitSessionLink } from "./tickets";
 import { isRerun } from "./titles";
@@ -22,19 +22,21 @@ export function metroCards(html: string, today: string): MetroCard[] {
   };
   const branches = readMap("_compMap");
   const dates = readMap("_dateMap");
-  const $ = load(html);
-  return $("#v2MovieGrid .v2-mcard").toArray().flatMap((el) => {
-    const card = $(el);
-    const id = card.attr("data-cod") ?? "";
-    const title = card.find(".v2-mc-title").text().trim();
+  const document = parseHtml(html);
+  const grid = first(document, (el) => attr(el, "id") === "v2MovieGrid");
+  if (!grid) throw new Error("Metrocinemas: missing movie grid");
+  return elements(grid, (el) => hasClass(el, "v2-mcard")).flatMap((card) => {
+    const id = attr(card, "data-cod") ?? "";
+    const title = textContent(first(card, (el) => hasClass(el, "v2-mc-title"))).trim();
     if (!/^\d+$/.test(id) || !title || !array(branches[id]).some((code) => String(code) === String(MEGAMALL))) return [];
-    const presale = /pre[\s-]?venta/i.test(card.find(".v2-ribbon").text());
+    const presale = /pre[\s-]?venta/i.test(textContent(first(card, (el) => hasClass(el, "v2-ribbon"))));
     const mine = array(dates[id]).flatMap((slot) => {
       const [branch, date] = text(slot).split("|");
       return branch === String(MEGAMALL) && date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today && (presale || inScheduleRange(date, today)) ? [date] : [];
     });
     if (!mine.length) return [];
-    const src = card.find("img.v2-mpbg").attr("src");
+    const image = first(card, (el) => el.tagName === "img" && hasClass(el, "v2-mpbg"));
+    const src = image ? attr(image, "src") : undefined;
     let poster = "";
     try { if (src) poster = new URL(src, METRO).toString(); } catch { /* no usable poster */ }
     return [{ id, title, poster, presale, dates: [...new Set(mine)].sort() }];
@@ -72,7 +74,7 @@ export function metroListing(card: MetroCard, rows: SessionRow[], detail: unknow
   const release = text(d["estreno"]);
   const local = release.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   const opening = local ? `${local[3]}-${local[2]}-${local[1]}` : /^\d{4}-\d{2}-\d{2}/.test(release) ? release.slice(0, 10) : undefined;
-  return { title: card.title, poster: card.poster, presale: card.presale, opening,
+  return { title: card.title, sourceId: "metro:" + card.id, poster: card.poster, presale: card.presale, opening,
     synopsis: text(d["sinopsis"]), runtime: Number(d["duracion"]) || undefined,
     certification: text(d["clasificacion"]) || undefined, rerun: isRerun(card.title), showtimes: group("megamall", rows) };
 }

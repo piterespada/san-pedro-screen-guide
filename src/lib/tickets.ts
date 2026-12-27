@@ -21,6 +21,10 @@ export function officialTicketLink(cinema: CinemaId, raw: unknown, scope: Ticket
   try {
     const url = new URL(raw, CINEMA_URLS[cinema]);
     if (url.protocol !== "https:" || url.username || url.password || url.port || !HOSTS[cinema].includes(url.hostname)) return undefined;
+    const branch = cinema === "citymall" || cinema === "galerias" ? ["tag", CINEMARK_TAGS[cinema]]
+      : cinema === "altara" ? ["cinema", "1602"] : ["complejoId", "509"];
+    const value = url.searchParams.get(branch[0]!);
+    if (value !== null && value !== branch[1]) return undefined;
     return { url: url.toString(), scope };
   } catch {
     return undefined;
