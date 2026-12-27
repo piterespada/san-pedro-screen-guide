@@ -17,7 +17,7 @@ export type Seating = "D-BOX" | "Tradicional";
  * Sessions of one cinema on one date sharing the same formats, audio and seating.
  * Format, audio and seating belong to the session itself, not to the movie. `date` is YYYY-MM-DD.
  */
-export type Showtime = { cinema: CinemaId; date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; times: string[]; tickets?: Record<string, TicketLink> };
+export type Showtime = { cinema: CinemaId; date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; times: string[]; tickets?: Record<string, TicketLink>; presale?: boolean };
 /** An actor from TMDb's credits: real name, the character they play, and a profile photo when TMDb has one. */
 export type CastMember = { name: string; character?: string | undefined; photo?: string | undefined };
 
@@ -44,19 +44,19 @@ export type Movie = {
 
 /** What a single cinema reports about one movie, before the cinemas are merged. */
 export type Listing = {
-  title: string; poster?: string | undefined; synopsis?: string | undefined; runtime?: number | undefined;
+  title: string; /** Stable source-specific ID, when the cinema publishes one. */ sourceId?: string | undefined; poster?: string | undefined; synopsis?: string | undefined; runtime?: number | undefined;
   director?: string | undefined; cast?: string[] | undefined; certification?: string | undefined;
   trailer?: string | undefined; presale?: boolean | undefined; opening?: string | undefined; rerun?: boolean | undefined; showtimes: Showtime[];
 };
 
-export type SessionRow = { date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; time: string; ticket?: TicketLink | undefined };
+export type SessionRow = { date: string; formats: Format[]; audio?: Audio | undefined; seating?: Seating | undefined; time: string; ticket?: TicketLink | undefined; presale?: boolean | undefined };
 
 /** Group raw sessions into Showtime entries per (date, formats, audio, seating). */
 export function group(cinema: CinemaId, rows: SessionRow[]): Showtime[] {
   const map = new Map<string, Showtime>();
   for (const r of rows) {
-    const k = `${r.date}|${r.formats.join("+")}|${r.audio ?? ""}|${r.seating ?? ""}`;
-    if (!map.has(k)) map.set(k, { cinema, date: r.date, formats: r.formats, audio: r.audio, seating: r.seating, times: [] });
+    const k = `${r.date}|${r.formats.join("+")}|${r.audio ?? ""}|${r.seating ?? ""}|${r.presale ?? ""}`;
+    if (!map.has(k)) map.set(k, { cinema, date: r.date, formats: r.formats, audio: r.audio, seating: r.seating, times: [], ...(r.presale !== undefined ? { presale: r.presale } : {}) });
     const showtime = map.get(k)!;
     showtime.times.push(r.time);
     if (r.ticket) {
@@ -89,8 +89,36 @@ export function datesForView(movies: Movie[], today: string, view: CinemaView): 
   const regular = scheduleDates(today);
   if (view === "cartelera") return regular;
   const end = regular[regular.length - 1]!;
-  return [...new Set(movies.filter((m) => m.presale).flatMap((m) =>
-    m.showtimes.map((s) => s.date).filter((date) => date > end)))].sort();
+  return [...new Set(movies.flatMap((m) =>
+    m.showtimes.filter((s) => isPresaleSession(m, s) && s.date > end).map((s) => s.date)))].sort();
+}
+
+/** Prefer the source-specific session flag; older cached boards use the movie flag. */
+export const isPresaleSession = (movie: Movie, session: Showtime) => session.presale ?? !!movie.presale;
+
+/** Keep the independent views disjoint, including mixed cinema listings. */
+export function sessionsForView(movie: Movie, today: string, view: CinemaView): Showtime[] {
+  const end = scheduleDates(today).at(-1)!;
+  return movie.showtimes.filter((s) => view === "cartelera"
+    ? s.date >= today && s.date <= end
+    : s.date > end && isPresaleSession(movie, s));
+}
+
+/** Merge identical session groups without losing exact booking targets. */
+export function consolidateShowtimes(showtimes: Showtime[]): Showtime[] {
+  const groups = new Map<string, Showtime>();
+  for (const s of showtimes) {
+    const key = [s.cinema, s.date, [...s.formats].sort().join("+"), s.audio, s.seating, s.presale ?? ""].join("|");
+    const prior = groups.get(key);
+    if (!prior) { groups.set(key, { ...s, times: [...s.times], ...(s.tickets ? { tickets: { ...s.tickets } } : {}) }); continue; }
+    prior.times = [...new Set([...prior.times, ...s.times])].sort();
+    for (const [time, ticket] of Object.entries(s.tickets ?? {})) {
+      const current = prior.tickets?.[time];
+      const rank = { cinema: 0, movie: 1, session: 2 };
+      if (!current || rank[ticket.scope] > rank[current.scope]) (prior.tickets ??= {})[time] = ticket;
+    }
+  }
+  return [...groups.values()];
 }
 
 /** Resolve a selected card against fresh data rather than freezing the cached movie. */
@@ -100,9 +128,12 @@ export function resolveMovie(selected: Movie, movies: Movie[]): Movie | undefine
     if (match) return match;
   }
   const ids = new Set([selected.id, ...(selected.sourceIds ?? [])]);
-  return movies.find((m) =>
+  const matches = movies.filter((m) =>
     (!selected.tmdbId || !m.tmdbId || selected.tmdbId === m.tmdbId) &&
+    (!selected.year || !m.year || selected.year === m.year) &&
+    (!selected.runtime || !m.runtime || Math.abs(selected.runtime - m.runtime) <= 20) &&
     [m.id, ...(m.sourceIds ?? [])].some((id) => ids.has(id)));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function inScheduleRange(date: string, today: string): boolean {

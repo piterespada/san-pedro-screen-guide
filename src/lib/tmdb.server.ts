@@ -1,4 +1,6 @@
-import type { Movie } from "./movies";
+import { consolidateShowtimes, type Movie } from "./movies";
+import { limitedJson } from "./response.server";
+import { RequestCache, mapLimited } from "./request-cache.server";
 import { topCast } from "./cast";
 import { pickHit, pickLoose, sameMovie, searchAttempts, titleYear } from "./titles";
 
@@ -7,11 +9,23 @@ const IMG = "https://image.tmdb.org/t/p/w780";
 const LANG = "es-MX"; // Spanish for synopsis, title and cast characters
 
 // Accepts either a v3 API key or a v4 read access token (JWT).
+const tmdbCache = new RequestCache<any>(512);
+const ratingCache = new RequestCache<any>(256);
+const day = 24 * 60 * 60_000;
+let tmdbCooldownUntil = 0;
+let omdbCooldownUntil = 0;
 function req(path: string, key: string, lang = LANG) {
   const v4 = key.startsWith("eyJ");
   const url = `${API}${path}${path.includes("?") ? "&" : "?"}language=${lang}${v4 ? "" : `&api_key=${key}`}`;
-  return fetch(url, { headers: v4 ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(6000) })
-    .then((r) => (r.ok ? r.json() : null));
+  const ttl = path.endsWith("/credits") ? 7 * day : day;
+  return tmdbCache.get(lang + ":" + path, ttl, async () => {
+    if (Date.now() < tmdbCooldownUntil) return null;
+    const response = await fetch(url, { headers: v4 ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
+    if ([401, 403, 429].includes(response.status)) tmdbCooldownUntil = Date.now() + 5 * 60_000;
+    if (!response.ok) return null;
+    const json = await limitedJson(response, 4 * 1024 * 1024);
+    return json && typeof json === "object" && !Array.isArray(json) ? json : null;
+  }, (value) => value !== null);
 }
 
 /** How TMDb is queried; injectable so the lookup can be tested without the network. */
@@ -47,11 +61,14 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
       request(`/movie/${hit.id}?append_to_response=release_dates,external_ids`, key, LANG),
       request(`/movie/${hit.id}/credits`, key, LANG).catch(() => null),
     ]);
-    if (!d) return m;
+    if (!d || typeof d !== "object" || !Number.isInteger(d.id) || d.id !== hit.id) return m;
     // A vague guess (subtitle / keyword search) must at least have the same length as the cinema's movie.
     if (loose && !runtimeAgrees(m.runtime, d.runtime)) return m;
+    if (m.runtime > 0 && typeof d.runtime === "number" && d.runtime > 0 && !runtimeAgrees(m.runtime, d.runtime)) return m;
+    const releaseYear = text(d.release_date).slice(0, 4);
+    if (want && /^\d{4}$/.test(releaseYear) && Math.abs(Number(want) - Number(releaseYear)) > 1) return m;
 
-    const rd = d.release_dates?.results ?? [];
+    const rd = Array.isArray(d.release_dates?.results) ? d.release_dates.results : [];
     const cert = [ "HN", "MX", "US" ].map((c) => rd.find((r: any) => r.iso_3166_1 === c)?.release_dates?.find((x: any) => x.certification)?.certification).find(Boolean);
     // Show TMDb's Spanish name, but only when it is clearly the same film as the cinema's title
     // (matching its localized or original title), so a wrong search hit never renames a movie.
@@ -60,13 +77,20 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
     const overview = text(d.overview) || text((await request(`/movie/${hit.id}`, key, "es-ES").catch(() => null))?.overview);
     const stars = topCast(credits, Infinity);
     const ratings: {source:string;value:string}[] = [];
-    const imdbId = d.external_ids?.imdb_id;
+    const imdbId = /^tt\d+$/.test(text(d.external_ids?.imdb_id)) ? text(d.external_ids?.imdb_id) : undefined;
     const omdb = process.env["OMDB_API_KEY"] || "24df0849";
     if (omdb && imdbId) {
       try {
-        const response = await fetch("https://www.omdbapi.com/?" + new URLSearchParams({apikey:omdb,i:imdbId}), {signal:AbortSignal.timeout(4000)});
-        const result = await response.json();
-        if (response.ok && result.Response === "True") {
+        const result = await ratingCache.get(imdbId, 12 * 60 * 60_000, async () => {
+          if (Date.now() < omdbCooldownUntil) return null;
+          const response = await fetch("https://www.omdbapi.com/?" + new URLSearchParams({apikey:omdb,i:imdbId}), {signal:AbortSignal.timeout(4000)});
+          if ([401, 403, 429].includes(response.status)) omdbCooldownUntil = Date.now() + 15 * 60_000;
+          if (!response.ok) return null;
+          const json = await limitedJson(response, 128 * 1024) as { Response?: unknown; Error?: unknown } | null;
+          if (/limit|invalid api key/i.test(text(json?.Error))) omdbCooldownUntil = Date.now() + 15 * 60_000;
+          return json?.Response === "True" ? json : null;
+        }, (value) => value !== null);
+        if (result?.Response === "True") {
           if (Array.isArray(result.Ratings)) {
             for (const r of result.Ratings) if (typeof r.Source === "string" && typeof r.Value === "string" && r.Value !== "N/A") ratings.push({source:r.Source,value:r.Value});
           }
@@ -91,16 +115,16 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
       director: m.director || directorOf(credits),
       rating: Math.round((d.vote_average ?? 0) * 10) / 10,
       runtime: m.runtime || d.runtime || 0,
-      year: d.release_date?.slice(0, 4),
+      year: releaseYear || m.year,
       certification: m.certification ?? cert,
       tmdbId: d.id,
       imdbId,
       ratings,
       originalTitle: d.original_title,
-      genres: (d.genres ?? []).map((g:any)=>g.name),
-      countries: (d.production_countries ?? []).map((g:any)=>g.name),
-      companies: (d.production_companies ?? []).map((g:any)=>g.name),
-      crew: (credits?.crew ?? []).filter((c:any)=>["Director","Writer","Screenplay","Producer","Original Music Composer","Director of Photography","Editor","Production Design"].includes(c.job)).map((c:any)=>({name:c.name,character:c.job,photo:c.profile_path?"https://image.tmdb.org/t/p/w185"+c.profile_path:undefined})),
+      genres: (Array.isArray(d.genres) ? d.genres : []).map((g:any)=>text(g?.name)).filter(Boolean),
+      countries: (Array.isArray(d.production_countries) ? d.production_countries : []).map((g:any)=>text(g?.name)).filter(Boolean),
+      companies: (Array.isArray(d.production_companies) ? d.production_companies : []).map((g:any)=>text(g?.name)).filter(Boolean),
+      crew: (Array.isArray(credits?.crew) ? credits.crew : []).filter((c:any)=>["Director","Writer","Screenplay","Producer","Original Music Composer","Director of Photography","Editor","Production Design"].includes(c.job)).map((c:any)=>({name:c.name,character:c.job,photo:c.profile_path?"https://image.tmdb.org/t/p/w185"+c.profile_path:undefined})),
       // The cinema's own poster always wins; TMDb's only when the cinema gave no image URL (or a placeholder).
       poster: m.poster && !m.poster.includes("placehold.co") ? m.poster : d.poster_path ? IMG + d.poster_path : m.poster,
       posterAlt: d.poster_path ? IMG + d.poster_path : undefined,
@@ -112,14 +136,14 @@ export async function lookup(m: Movie, key: string, request: TmdbRequest = req):
 
 export async function enrich(movies: Movie[], key: string | undefined, request: TmdbRequest = req) {
   if (!key) return movies;
-  const found = await Promise.all(movies.map((m) => lookup(m, key, request)));
+  const found = await mapLimited(movies, 3, (m) => lookup(m, key, request));
   // Second pass: titles TMDb resolved to the same film become one card.
   const out: Movie[] = [];
   for (const m of found) {
     const dup = m.tmdbId ? out.find((x) => x.tmdbId === m.tmdbId) : undefined;
     if (dup) {
       dup.sourceIds = [...new Set([dup.id, ...(dup.sourceIds ?? []), m.id, ...(m.sourceIds ?? [])])];
-      dup.showtimes.push(...m.showtimes);
+      dup.showtimes = consolidateShowtimes([...dup.showtimes, ...m.showtimes]);
       dup.poster ||= m.poster;
       dup.posterAlt ||= m.posterAlt;
       if (!dup.ratings?.length && m.ratings?.length) dup.ratings = m.ratings;
@@ -132,15 +156,4 @@ export async function enrich(movies: Movie[], key: string | undefined, request: 
     } else out.push({ ...m, showtimes: [...m.showtimes] });
   }
   return out;
-}
-
-/** Fallback when no cinema responds: TMDb "now playing" in Honduras, without showtimes. */
-export async function nowPlaying(key: string | undefined): Promise<Movie[]> {
-  if (!key) return [];
-  const r = await req(`/movie/now_playing?region=HN`, key);
-  return (r?.results ?? []).slice(0, 18).map((d: any) => ({
-    id: `tmdb-${d.id}`, title: d.title, synopsis: d.overview ?? "", director: "", cast: [],
-    rating: Math.round((d.vote_average ?? 0) * 10) / 10, runtime: 0, year: d.release_date?.slice(0, 4),
-    poster: d.poster_path ? IMG + d.poster_path : "", showtimes: [],
-  }));
 }
